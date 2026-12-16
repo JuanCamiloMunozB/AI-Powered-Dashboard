@@ -37,23 +37,33 @@ se declara:
 
 ## Arquitectura
 
-```
-data/AVAILABILITY-data*.csv (201, no versionados)
-        │  scripts/build_dataset.py  (consolida, deduplica y falla si hay conflictos)
-        ▼
-data/visible_stores.csv + visible_stores_meta.json   (versionados, van en el bundle)
-        │  app/data.py   DuckDB en memoria → luego sin acceso externo + configuración bloqueada
-        ▼
-app/metrics.py   ÚNICA fuente de definiciones: KPIs, serie, tabla, mapa de calor, incidentes,
-        │        calidad, vistas SQL para el chat y la ficha de datos del prompt
-        ├──► app/main.py   FastAPI: /api/kpis, series, table, heatmap, incidents, quality
-        └──► app/chat.py   POST /api/chat
-                 ├─ filtro de alcance determinista (por tienda/estado → refused)
-                 ├─ bucle manual de function calling (máx. 3 SQL): run_sql | final_answer
-                 ├─ app/sql_guard.py  validador SQL en capas + LIMIT 200 + timeout 5 s
-                 ├─ app/llm.py        único módulo que importa google-genai (+ cliente falso)
-                 └─ caché en memoria (pregunta + filtros) y traza por paso
-public/index.html   Tailwind + ECharts por CDN, JS sin paso de build
+```mermaid
+flowchart TD
+    raw["data/AVAILABILITY-data*.csv<br/>201 exports, no versionados"]
+    build["scripts/build_dataset.py<br/>consolida, deduplica y falla si hay conflictos"]
+    derived[("data/visible_stores.csv<br/>+ visible_stores_meta.json<br/>versionados, van en el bundle")]
+    db["app/data.py<br/>DuckDB en memoria<br/>sin acceso externo, configuración bloqueada"]
+    metrics["app/metrics.py<br/>ÚNICA fuente de definiciones:<br/>KPIs, serie, incidentes, calidad,<br/>vistas SQL y ficha de datos"]
+    api["app/main.py · FastAPI<br/>/api/kpis · series · table<br/>heatmap · incidents · quality"]
+    chat["app/chat.py · POST /api/chat<br/>caché + traza por paso"]
+    scope{"¿Pregunta por<br/>tienda o estado?"}
+    refused["refused = true<br/>+ pregunta sugerida"]
+    loop["Bucle de function calling<br/>máx. 3 SQL<br/>run_sql | final_answer"]
+    llm["app/llm.py<br/>único módulo con google-genai<br/>(+ cliente falso para pruebas)"]
+    gemini(["Gemini<br/>solo esquema, agregados<br/>y ≤ 50 filas"])
+    guard["app/sql_guard.py<br/>validador en capas<br/>LIMIT 200 · timeout 5 s"]
+    ui["public/index.html<br/>Tailwind + ECharts por CDN<br/>JS sin paso de build"]
+
+    raw --> build --> derived --> db --> metrics
+    metrics --> api
+    metrics --> chat
+    chat --> scope
+    scope -- sí --> refused
+    scope -- no --> loop
+    loop <--> llm <--> gemini
+    loop -- SQL propuesto --> guard -- SQL validado --> db
+    ui -- fetch --> api
+    ui -- fetch --> chat
 ```
 
 **Seguridad del chat:**
