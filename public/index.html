@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>visible_stores · Dashboard de disponibilidad</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .num { font-variant-numeric: tabular-nums; }
+  .card { background: #fff; border: 1px solid #e7e5e4; border-radius: 14px; }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  details > summary { cursor: pointer; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+</style>
+</head>
+<body class="bg-stone-50 text-stone-800">
+<header class="border-b border-stone-200 bg-white">
+  <div class="mx-auto max-w-[1400px] px-4 py-4 flex flex-wrap items-center gap-3 justify-between">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight">
+        <span class="text-[#ff441f]">●</span> Disponibilidad · <code class="text-base">visible_stores</code>
+      </h1>
+      <p class="text-xs text-stone-500 mt-0.5">
+        Métrica <code>synthetic_monitoring_visible_stores</code>, una muestra cada 10 s.
+        Qué cuenta exactamente no está documentado (incógnita declarada).
+      </p>
+    </div>
+    <span class="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-stone-700">
+      🕒 Hora de Colombia (UTC-5, sin horario de verano)
+    </span>
+  </div>
+</header>
+
+<main class="mx-auto max-w-[1400px] px-4 py-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+  <!-- Columna principal -->
+  <section class="space-y-5 min-w-0">
+    <!-- Filtros -->
+    <div class="card p-3 flex flex-wrap items-end gap-3">
+      <label class="text-xs text-stone-500">Desde
+        <input id="f-start" type="date" class="block mt-1 rounded-lg border border-stone-300 px-2 py-1.5 text-sm" />
+      </label>
+      <label class="text-xs text-stone-500">Hasta
+        <input id="f-end" type="date" class="block mt-1 rounded-lg border border-stone-300 px-2 py-1.5 text-sm" />
+      </label>
+      <label class="text-xs text-stone-500">Granularidad
+        <select id="f-grain" class="block mt-1 rounded-lg border border-stone-300 px-2 py-1.5 text-sm">
+          <option value="auto">Automática</option>
+          <option value="10s">10 segundos</option>
+          <option value="1min">1 minuto</option>
+          <option value="1h">1 hora</option>
+          <option value="1d">1 día</option>
+        </select>
+      </label>
+      <button id="f-reset" title="Vuelve a todo el periodo y granularidad automática"
+        class="rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-100">✕ Limpiar filtros</button>
+      <span id="f-info" class="text-xs text-stone-500 ml-auto"></span>
+    </div>
+    <div id="err" class="hidden rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"></div>
+
+    <!-- KPIs -->
+    <div id="kpis" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3"></div>
+
+    <!-- Serie -->
+    <div class="card p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-semibold">Serie temporal</h2>
+        <p class="text-xs text-stone-500">Los cortes en la línea son huecos de datos (no se interpolan). Bandas = incidentes.</p>
+      </div>
+      <div id="chart-series" class="h-[340px] mt-2"></div>
+    </div>
+
+    <!-- Incidentes -->
+    <div class="card p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-semibold">Incidentes</h2>
+          <p class="text-xs text-stone-500">Caída ≥ 20 % frente a la mediana de los 30 min previos, sostenida ≥ 60 s.
+            Las nocturnas (~23:05 → 0) son el patrón diario normal.</p>
+        </div>
+        <label class="inline-flex items-center gap-2 text-sm cursor-pointer select-none">
+          <input id="t-night" type="checkbox" class="accent-[#ff441f] h-4 w-4" /> Incluir nocturnas
+        </label>
+      </div>
+      <div class="overflow-x-auto mt-3">
+        <table class="w-full text-sm num [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
+          <thead class="text-left text-xs text-stone-500 border-b">
+            <tr><th class="py-1.5 pr-3">Inicio</th><th class="pr-3">Fin</th><th class="pr-3">Duración</th>
+              <th class="pr-3">Profundidad</th><th class="pr-3">Base → mínimo</th><th class="pr-3">Recuperación</th><th>Tipo</th></tr>
+          </thead>
+          <tbody id="inc-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Calidad -->
+    <div class="card p-4">
+      <h2 class="font-semibold">Calidad de datos</h2>
+      <div id="quality" class="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 text-sm"></div>
+      <details class="mt-3 text-sm">
+        <summary class="text-xs text-[#d2381a] font-medium">Ver huecos y archivos duplicados ▾</summary>
+        <div id="quality-detail" class="mt-2 grid md:grid-cols-2 gap-4 text-xs"></div>
+      </details>
+    </div>
+
+    <!-- Mapa de calor + tabla diaria -->
+    <div class="grid xl:grid-cols-2 gap-5">
+      <div class="card p-4 min-w-0">
+        <h2 class="font-semibold">Promedio por hora y fecha</h2>
+        <div id="chart-heat" class="h-[330px] mt-2"></div>
+      </div>
+      <div class="card p-4 min-w-0">
+        <h2 class="font-semibold">Resumen por día</h2>
+        <div class="overflow-x-auto mt-2">
+          <table class="w-full text-sm num [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
+            <thead class="text-left text-xs text-stone-500 border-b">
+              <tr><th class="py-1.5 pr-3">Día</th><th class="pr-3 text-right">Promedio</th><th class="pr-3 text-right">Mediana</th>
+                <th class="pr-3 text-right">Máx.</th><th class="text-right">Cobertura</th></tr>
+            </thead>
+            <tbody id="day-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Chat -->
+  <aside class="card flex flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] min-h-[520px]">
+    <div class="p-4 border-b border-stone-200">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-semibold">Pregúntale a los datos</h2>
+        <button id="chat-clear" type="button" class="rounded-lg border border-stone-300 px-2.5 py-1 text-xs hover:bg-stone-100">Limpiar chat</button>
+      </div>
+      <p class="text-xs text-stone-500 mt-0.5">Gemini genera SQL de solo lectura, validado antes de ejecutarse. Usa los filtros activos.</p>
+    </div>
+    <div id="chat-log" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
+      <div class="text-stone-500 text-xs">Sugerencias:</div>
+      <div id="suggest" class="flex flex-wrap gap-2"></div>
+      <div id="chat-msgs" class="space-y-3"></div>
+    </div>
+    <form id="chat-form" class="p-3 border-t border-stone-200 flex gap-2">
+      <input id="chat-input" maxlength="2000" autocomplete="off" placeholder="Ej.: ¿Qué día tuvo el mayor promedio?"
+        class="flex-1 rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#ff441f]/40" />
+      <button id="chat-send" class="rounded-lg bg-[#ff441f] px-4 py-2 text-sm font-medium text-white hover:bg-[#e63a17] disabled:opacity-50">Enviar</button>
+    </form>
+  </aside>
+</main>
+<footer class="mx-auto max-w-[1400px] px-4 pb-6 text-xs text-stone-400">
+  Datos: 201 exports consolidados (deduplicados). Todas las horas en hora de Colombia (UTC-5).
+</footer>
+
+<script>
+const DATA_MIN = "2026-02-01", DATA_MAX = "2026-02-11";
+const ORANGE = "#ff441f";
+const $ = (id) => document.getElementById(id);
+const fmt = (n, d = 0) => n == null ? "—" : Number(n).toLocaleString("es-CO", { maximumFractionDigits: d, minimumFractionDigits: d });
+const pct = (x, d = 1) => x == null ? "—" : fmt(x * 100, d) + " %";
+const hhmm = (ts) => ts ? ts.replace("T", " ").slice(0, 16) : "—";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const dur = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`;
+
+const state = { incidents: [], series: null };
+const chartSeries = echarts.init($("chart-series"));
+const chartHeat = echarts.init($("chart-heat"));
+window.addEventListener("resize", () => { chartSeries.resize(); chartHeat.resize(); });
+
+function range() {
+  return { start: `${$("f-start").value}T00:00:00`, end: `${$("f-end").value}T23:59:59` };
+}
+function isFullRange() { return $("f-start").value === DATA_MIN && $("f-end").value === DATA_MAX; }
+function autoGrain({ start, end }) {
+  const span = (new Date(end) - new Date(start)) / 1000;
+  if (span / 10 <= 3000) return "10s";
+  if (span / 60 <= 3000) return "1min";
+  if (span / 3600 <= 3000) return "1h";
+  return "1d";
+}
+async function api(path, params = {}) {
+  const q = new URLSearchParams(params).toString();
+  const r = await fetch(`/api/${path}${q ? "?" + q : ""}`);
+  if (!r.ok) {
+    let msg = `Error ${r.status}`;
+    try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : msg; } catch {}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+function showError(msg) { const e = $("err"); e.textContent = msg; e.classList.toggle("hidden", !msg); }
+
+function skeleton() {
+  $("kpis").innerHTML = Array(6).fill('<div class="card p-3 h-[88px] animate-pulse bg-stone-100"></div>').join("");
+  chartSeries.showLoading({ text: "Cargando…", color: ORANGE });
+  chartHeat.showLoading({ text: "Cargando…", color: ORANGE });
+}
+
+function kpiCard(label, value, sub) {
+  return `<div class="card p-3"><div class="text-[11px] uppercase tracking-wide text-stone-500">${label}</div>
+    <div class="text-xl font-semibold num mt-1">${value}</div><div class="text-[11px] text-stone-500 mt-0.5 num">${sub || ""}</div></div>`;
+}
+function renderKpis(k) {
+  $("kpis").innerHTML = [
+    kpiCard("Actual", fmt(k.current.value), hhmm(k.current.ts)),
+    kpiCard("Pico", fmt(k.peak.value), hhmm(k.peak.ts)),
+    kpiCard("Mínimo", fmt(k.min.value), hhmm(k.min.ts)),
+    kpiCard("Promedio", fmt(k.mean), "en el rango"),
+    kpiCard("Mediana", fmt(k.median), "en el rango"),
+    kpiCard("Cobertura", pct(k.coverage), `${fmt(k.samples)} de ${fmt(k.expected_samples)} · ${k.gaps} huecos`),
+  ].join("");
+}
+
+function visibleIncidents() {
+  const night = $("t-night").checked;
+  return state.incidents.filter((i) => night || i.kind === "diurna");
+}
+function renderSeries() {
+  const s = state.series; if (!s) return;
+  const marks = visibleIncidents().map((i) => [
+    { xAxis: i.start, name: `${i.kind} · −${fmt(i.depth * 100)} %`, itemStyle: { color: i.kind === "diurna" ? "rgba(255,68,31,.18)" : "rgba(120,113,108,.12)" } },
+    { xAxis: i.end },
+  ]);
+  chartSeries.hideLoading();
+  chartSeries.setOption({
+    animation: false,
+    grid: { left: 64, right: 16, top: 16, bottom: 64 },
+    tooltip: { trigger: "axis", valueFormatter: (v) => v === "-" || v == null ? "sin dato" : fmt(v) },
+    xAxis: { type: "time", axisLabel: { hideOverlap: true } },
+    yAxis: { type: "value", axisLabel: { formatter: (v) => v >= 1e6 ? fmt(v / 1e6, 1) + " M" : v >= 1e3 ? fmt(v / 1e3) + " k" : v } },
+    dataZoom: [{ type: "inside" }, { type: "slider", height: 22, bottom: 12 }],
+    series: [{
+      name: "visible_stores", type: "line", showSymbol: false, sampling: "lttb",
+      lineStyle: { width: 1.5, color: "#44403c" }, areaStyle: { color: "rgba(255,68,31,.06)" },
+      data: s.points.map(([t, v]) => [t, v == null ? "-" : v]),
+      markArea: { silent: false, label: { show: false }, data: marks },
+    }],
+  }, true);
+}
+
+function renderIncidents() {
+  const rows = visibleIncidents();
+  $("inc-body").innerHTML = rows.length ? rows.map((i) => `
+    <tr class="border-b border-stone-100">
+      <td class="py-1.5 pr-3">${hhmm(i.start)}</td><td class="pr-3">${hhmm(i.end)}</td>
+      <td class="pr-3">${dur(i.duration_s)}</td>
+      <td class="pr-3"><span class="font-medium ${i.depth >= 0.5 ? "text-red-600" : "text-amber-600"}">−${fmt(i.depth * 100, 1)} %</span></td>
+      <td class="pr-3 text-stone-500">${fmt(i.baseline)} → ${fmt(i.min_value)}</td>
+      <td class="pr-3">${i.recovered ? "✅ " + hhmm(i.recovery_ts).slice(11) : '<span class="text-stone-500">cortado por hueco</span>'}</td>
+      <td><span class="rounded-full px-2 py-0.5 text-[11px] ${i.kind === "diurna" ? "bg-orange-100 text-orange-800" : "bg-stone-100 text-stone-600"}">${i.kind}</span></td>
+    </tr>`).join("")
+    : `<tr><td colspan="7" class="py-3 text-stone-500">Sin incidentes ${$("t-night").checked ? "" : "diurnos "}en el rango.</td></tr>`;
+}
+
+function renderQuality(q) {
+  const item = (l, v, s) => `<div class="rounded-lg bg-stone-50 p-3"><div class="text-[11px] text-stone-500">${l}</div><div class="font-semibold num">${v}</div><div class="text-[11px] text-stone-500 num">${s || ""}</div></div>`;
+  $("quality").innerHTML = [
+    item("Cobertura global", pct(q.coverage, 2), `${fmt(q.samples)} / ${fmt(q.expected_samples)} muestras`),
+    item("Huecos", q.gaps.count, `${fmt(q.gaps.missing_seconds / 3600, 1)} h sin dato · máx. ${fmt(q.gaps.longest_seconds / 3600, 1)} h`),
+    item("Archivos", `${q.source_files} fuentes`, `${q.duplicate_files} duplicados exactos · ${q.conflicts} conflictos`),
+    item("Rango de valores", `${fmt(q.value_min)} – ${fmt(q.value_max)}`, `${hhmm(q.first_ts)} → ${hhmm(q.last_ts)}`),
+  ].join("");
+  $("quality-detail").innerHTML = `
+    <div><div class="font-medium mb-1">Huecos (&gt; 10 s)</div><ul class="space-y-0.5 num">${q.gap_list.map((g) =>
+      `<li>${hhmm(g.after)} → ${hhmm(g.before)} · ${dur(g.missing_seconds)}</li>`).join("")}</ul></div>
+    <div><div class="font-medium mb-1">Duplicados exactos (se usó una copia)</div><ul class="space-y-1">${q.duplicate_groups.map((g) =>
+      `<li class="text-stone-600">${g.map(esc).join(" = ")}</li>`).join("")}</ul>
+      <p class="mt-2 text-stone-500">${fmt(q.raw_samples)} muestras crudas → ${fmt(q.samples)} únicas (solapes de 20 s entre exports).</p></div>`;
+}
+
+function renderHeat(h) {
+  const dates = [...new Set(h.cells.map((c) => c.date))];
+  const data = h.cells.map((c) => [c.hour, dates.indexOf(c.date), c.value == null ? "-" : Math.round(c.value)]);
+  const vals = h.cells.filter((c) => c.value != null).map((c) => c.value);
+  chartHeat.hideLoading();
+  chartHeat.setOption({
+    animation: false,
+    grid: { left: 82, right: 12, top: 8, bottom: 92 },
+    tooltip: { formatter: (p) => `${dates[p.value[1]]} ${String(p.value[0]).padStart(2, "0")}:00<br>${p.value[2] === "-" ? "sin dato" : fmt(p.value[2])}` },
+    xAxis: { type: "category", data: [...Array(24).keys()].map((h) => String(h).padStart(2, "0")), splitArea: { show: true } },
+    yAxis: { type: "category", data: dates, inverse: true },
+    visualMap: { min: 0, max: Math.max(...vals, 1), calculable: true, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120, itemWidth: 12,
+      inRange: { color: ["#fafaf9", "#fed7aa", "#fb923c", "#ff441f", "#9a3412"] }, formatter: (v) => fmt(v / 1e6, 1) + " M" },
+    series: [{ type: "heatmap", data, emphasis: { itemStyle: { borderColor: "#333", borderWidth: 1 } } }],
+  }, true);
+}
+function renderDays(t) {
+  $("day-body").innerHTML = t.rows.map((r) => `<tr class="border-b border-stone-100">
+    <td class="py-1.5 pr-3">${r.period}</td><td class="pr-3 text-right">${fmt(r.mean)}</td><td class="pr-3 text-right">${fmt(r.median)}</td>
+    <td class="pr-3 text-right">${fmt(r.max)}</td><td class="text-right">${pct(r.coverage)}</td></tr>`).join("");
+}
+
+async function loadAll() {
+  showError("");
+  const r = range();
+  if (r.start > r.end) { showError("La fecha inicial debe ser anterior a la final."); return; }
+  const chosen = $("f-grain").value;
+  const grain = chosen === "auto" ? autoGrain(r) : chosen;
+  $("f-info").textContent = `Granularidad: ${grain}${chosen === "auto" ? " (automática)" : ""}`;
+  skeleton();
+  const tasks = [
+    api("kpis", r).then(renderKpis),
+    api("series", { ...r, grain }).then((s) => { state.series = s; renderSeries(); })
+      .catch(async (e) => { // p. ej. más de 20,000 puntos: se vuelve a la automática
+        showError(`${e.message}. Se usa la granularidad automática.`);
+        $("f-grain").value = "auto";
+        state.series = await api("series", { ...r, grain: autoGrain(r) }); renderSeries();
+      }),
+    api("incidents", r).then((i) => { state.incidents = i.incidents; renderIncidents(); renderSeries(); }),
+    api("heatmap", r).then(renderHeat),
+    api("table", { ...r, by: "day" }).then(renderDays),
+  ];
+  const res = await Promise.allSettled(tasks);
+  const fail = res.find((x) => x.status === "rejected");
+  if (fail) { showError(fail.reason.message === "Sin datos en el rango pedido" ? "No hay datos en ese rango." : fail.reason.message);
+    chartSeries.hideLoading(); chartHeat.hideLoading(); }
+}
+
+// --- Chat ---------------------------------------------------------------------------
+const SUGGESTIONS = [
+  "¿Cuál fue el pico de visible_stores y a qué hora?",
+  "¿Qué día tuvo el mayor promedio?",
+  "¿Cuántos incidentes diurnos hubo y cuál fue el más profundo?",
+  "¿Cuál es la cobertura de datos del periodo?",
+  "¿A qué hora del día es más alto visible_stores en promedio?",
+];
+function bubble(html, who) {
+  const d = document.createElement("div");
+  d.className = who === "user" ? "ml-8 rounded-xl bg-stone-800 text-white px-3 py-2" : "mr-2 rounded-xl border border-stone-200 bg-white px-3 py-2";
+  d.innerHTML = html; $("chat-msgs").appendChild(d); $("chat-log").scrollTop = 1e9; return d;
+}
+function resultTable(cols, rows) {
+  if (!cols.length) return "";
+  const head = cols.map((c) => `<th class="px-2 py-1 text-left">${esc(c)}</th>`).join("");
+  const body = rows.slice(0, 50).map((r) => `<tr class="border-t border-stone-100">${r.map((v) =>
+    `<td class="px-2 py-1 num">${typeof v === "number" ? fmt(v, Number.isInteger(v) ? 0 : 2) : esc(v)}</td>`).join("")}</tr>`).join("");
+  return `<div class="overflow-x-auto max-h-56"><table class="text-xs w-full"><thead class="bg-stone-50">${head}</thead><tbody>${body}</tbody></table></div>
+    ${rows.length > 50 ? `<div class="text-[11px] text-stone-500 mt-1">Mostrando 50 de ${rows.length} filas.</div>` : ""}`;
+}
+async function ask(question) {
+  question = question.trim(); if (!question) return;
+  bubble(esc(question), "user");
+  $("chat-input").value = ""; $("chat-send").disabled = true;
+  const wait = bubble(`<div class="flex items-center gap-2 text-stone-500"><svg class="spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity=".25"/><path d="M22 12a10 10 0 0 0-10-10" stroke="${ORANGE}" stroke-width="3"/></svg>
+    Consultando los datos… puede tardar hasta 30 s.</div>`, "bot");
+  try {
+    const filters = isFullRange() ? null : range();
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, filters }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(r.status === 422 ? "La pregunta no es válida (vacía o demasiado larga)." : "Error del servidor.");
+    let html;
+    if (j.refused) {
+      html = `<div class="text-amber-800">🚫 ${esc(j.answer)}</div>` + (j.suggestion
+        ? `<button class="sug mt-2 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs text-orange-900 hover:bg-orange-100">Prueba: ${esc(j.suggestion)}</button>` : "");
+    } else if (!j.ok) {
+      html = `<div class="text-stone-600">⏳ ${esc(j.answer)}</div>`;
+    } else {
+      html = `<div>${esc(j.answer)}</div>`;
+      if (j.sql) html += `<details class="mt-2"><summary class="text-xs text-[#d2381a] font-medium">Ver SQL y resultado ▾</summary>
+        <pre class="mt-1 whitespace-pre-wrap break-all rounded bg-stone-900 text-stone-100 p-2 text-[11px]">${esc(j.sql)}</pre>${resultTable(j.columns, j.rows)}</details>`;
+    }
+    const cached = (j.trace || []).some((s) => s.name === "cache_hit");
+    html += `<div class="mt-1.5 text-[10px] text-stone-400">${j.used_filters ? "Con filtros del dashboard" : "Sin filtros (todo el periodo)"}${cached ? " · desde caché" : ""}</div>`;
+    wait.innerHTML = html;
+    wait.querySelector(".sug")?.addEventListener("click", () => ask(j.suggestion));
+  } catch (e) {
+    wait.innerHTML = `<div class="text-red-700">No se pudo responder: ${esc(e.message)}</div>`;
+  } finally { $("chat-send").disabled = false; $("chat-log").scrollTop = 1e9; }
+}
+$("suggest").innerHTML = SUGGESTIONS.map((s) => `<button class="rounded-full border border-stone-300 bg-white px-3 py-1 text-xs hover:border-[#ff441f] hover:text-[#d2381a] text-left">${esc(s)}</button>`).join("");
+$("suggest").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
+$("chat-clear").addEventListener("click", () => { $("chat-msgs").innerHTML = ""; $("chat-input").value = ""; $("chat-input").focus(); });
+$("chat-form").addEventListener("submit", (e) => { e.preventDefault(); ask($("chat-input").value); });
+
+// --- Inicio -------------------------------------------------------------------------
+for (const id of ["f-start", "f-end"]) { $(id).min = DATA_MIN; $(id).max = DATA_MAX; }
+function resetRange() { $("f-start").value = DATA_MIN; $("f-end").value = DATA_MAX; $("f-grain").value = "auto"; }
+$("f-reset").addEventListener("click", () => { resetRange(); loadAll(); });
+for (const id of ["f-start", "f-end", "f-grain"]) $(id).addEventListener("change", loadAll);
+$("t-night").addEventListener("change", () => { renderIncidents(); renderSeries(); });
+resetRange();
+loadAll();
+api("quality").then(renderQuality).catch((e) => showError(e.message));
+</script>
+</body>
+</html>

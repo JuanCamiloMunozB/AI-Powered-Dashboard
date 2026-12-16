@@ -1,0 +1,32 @@
+[project]
+name = "rappi-case"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "duckdb>=2.0.1",
+    "fastapi>=0.168.1",
+    "google-genai>=3.10.0",
+    "python-dotenv>=1.2.4",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "hypothesis>=6.175.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+    "uvicorn>=0.57.0",
+]

@@ -1,0 +1,22 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "passed": 1,
+ "results": [
+  {
+   "id": "cobertura_total",
+   "expected": 75.0,
+   "got": "El porcentaje de cobertura de datos para todo el periodo es de 74.96% (0.74957).",
+   "pass": true,
+   "refused": false,
+   "ok": true,
+   "sql": "SELECT * FROM (SELECT coverage FROM visible_stores_coverage) AS q LIMIT 200",
+   "latency_s": 18.2,
+   "retries_429": 0,
+   "steps": [
+    "llm_step",
+    "sql_ok",
+    "llm_step"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+.env
+.venv
+.git
+.claude
+tests
+node_modules
+__pycache__
+data/AVAILABILITY-data*.csv
+data/__MACOSX
+Archivo.zip
+*.pdf
+evals
+scripts

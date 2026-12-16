@@ -1,0 +1,49 @@
+# CD: cada push a main corre las mismas verificaciones que CI y, si pasan, despliega a
+# producción en Vercel. Secretos requeridos en GitHub (Settings → Secrets → Actions):
+#   VERCEL_TOKEN       token personal de Vercel
+#   VERCEL_ORG_ID      "orgId" de .vercel/project.json
+#   VERCEL_PROJECT_ID  "projectId" de .vercel/project.json
+# GEMINI_API_KEY y GEMINI_MODEL viven en las variables de entorno del proyecto en Vercel.
+name: cd
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install uv
+      - run: uv sync
+      - run: make check
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --global vercel@latest
+      - name: Desplegar a producción
+        run: |
+          url=$(vercel deploy --prod --yes --token="${{ secrets.VERCEL_TOKEN }}")
+          echo "Desplegado: $url"
+      - name: Prueba de humo
+        run: |
+          curl -sf https://rappi-case.vercel.app/api/health
+          curl -sf https://rappi-case.vercel.app/api/kpis | grep -q '"samples":67141'

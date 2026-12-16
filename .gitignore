@@ -1,0 +1,25 @@
+# Secretos: nunca al repo (solo .env.example)
+.env
+.env.*
+!.env.example
+
+# Entorno y cachés
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+node_modules/
+.vercel/
+.claude/settings.local.json
+
+# Datos originales (solo se versiona el derivado data/visible_stores*.*)
+data/AVAILABILITY-data*.csv
+data/__MACOSX/
+Archivo.zip
+
+# Enunciado de la prueba (documento de Rappi, no se publica)
+*.pdf
+
+# Metadatos de Windows/WSL
+*:Zone.Identifier

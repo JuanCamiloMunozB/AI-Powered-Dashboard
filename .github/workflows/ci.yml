@@ -1,0 +1,16 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]  # en main corre cd.yml, que incluye las mismas verificaciones
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install uv
+      - run: uv sync
+      - run: make check

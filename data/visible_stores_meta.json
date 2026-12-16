@@ -1,0 +1,29 @@
+{
+ "metric": "synthetic_monitoring_visible_stores",
+ "timezone": "America/Bogota (UTC-5, sin horario de verano)",
+ "source_files": 201,
+ "duplicate_files": 4,
+ "duplicate_groups": [
+  [
+   "AVAILABILITY-data (40).csv",
+   "AVAILABILITY-data (41).csv"
+  ],
+  [
+   "AVAILABILITY-data (79).csv",
+   "AVAILABILITY-data (80).csv"
+  ],
+  [
+   "AVAILABILITY-data - 2026-02-11T160010.761.csv",
+   "AVAILABILITY-data - 2026-02-11T160224.727.csv"
+  ],
+  [
+   "AVAILABILITY-data - 2026-02-11T162528.931.csv",
+   "AVAILABILITY-data - 2026-02-11T162838.106.csv"
+  ]
+ ],
+ "raw_samples": 69128,
+ "unique_samples": 67141,
+ "conflicts": 0,
+ "dropped_unparseable_ts": 0,
+ "dropped_empty_values": 0
+}
